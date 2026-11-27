@@ -1460,6 +1460,138 @@ On **November 2, 2026**, the foundation for **The Handmade Vendor Admin Panel** 
 
 ---
 
+### 6. Direct "Buy Now" Checkout Isolation Architecture
+
+#### Overview & Problem Statement
+Previously, clicking "Buy Now" on a product detail page (`src/components/ShopDetails/index.tsx`) called `addItemToCart({ ...product, quantity })` directly into the global Redux cart state and redirected to `/checkout`. If a customer already had other items in their shopping cart (e.g., 5 artisanal products), those preexisting items were commingled into the checkout. Furthermore, once the order was placed, the checkout handler called `removeAllItemsFromCart()` and cleared the persistent cart in IndexedDB, completely wiping out the user's unrelated cart items!
+
+#### Solution Architecture
+1. **Isolated Session Item (`ShopDetails/index.tsx`)**:
+   - When a patron clicks "Buy Now" (`handleAcquireNow`):
+     - The product payload `{ id, title, price, discountedPrice, quantity, imgs }` is saved to `sessionStorage` under key `thv_buy_now_item`.
+     - The action navigates to `/checkout?buyNow=1`.
+     - **Crucially, the global Redux cart slice is NEVER mutated.** The customer's 5 items in the persistent bag remain untouched.
+
+2. **Isolated Checkout Processing (`Checkout/index.tsx`)**:
+   - Reads `useSearchParams().get("buyNow") === "1"`.
+   - When in `buyNow` mode:
+     - Hydrates `buyNowItem` from `sessionStorage.getItem("thv_buy_now_item")`.
+     - Defines `checkoutItems = isBuyNow ? (buyNowItem ? [buyNowItem] : []) : cartItems`.
+     - Calculates order subtotal, shipping, and total amount exclusively using `checkoutItems`.
+     - Order summary (desktop and mobile accordion) displays only the direct purchase item.
+     - A discrete, brand-themed indicator informs the customer: *"✦ Single Item Direct Purchase"*, accompanied by a quick-switch link: *"[Full cart (5) →]"* if other items exist in the bag.
+
+3. **Safe Order Submission & Non-Destructive Cart Lifecycle**:
+   - `fetch("/api/orders", ...)` receives only the `checkoutItems` list and its corresponding subtotal/total.
+   - Upon successful commission confirmation (`res.ok`):
+     - If `isBuyNow`: ONLY `sessionStorage.removeItem("thv_buy_now_item")` is executed. Redux cart state and IndexedDB storage remain 100% intact.
+     - If normal bag checkout: Clears the bag via `dispatch(removeAllItemsFromCart())` and `removeStoredItem("cart")`.
+
+4. **Next.js App Router Suspense Boundary (`src/app/(site)/(pages)/checkout/page.tsx`)**:
+   - Wraps `<Checkout />` with `<Suspense fallback={<PreparingAtelierCheckout />}>` to adhere to Next.js App Router requirements for client-side search parameter parsing.
+
+---
+
+### 7. Guest Route Protective Layer (`/signin` & `/signup`)
+
+#### Overview & Problem Statement
+When a patron is already signed in to their atelier account, navigating to `/signin` or `/signup` (either directly or via bookmarks/links) should not expose the authentication forms. Authenticated patrons should be seamlessly redirected to their account sanctuary (`/my-account`) or to their intended return route (`redirect` query parameter), preventing redundant logins, layout flickering, and session confusion.
+
+#### Multi-Tier Defense-in-Depth Architecture
+
+1. **Proxy / Middleware Network Layer (`src/utils/supabase/middleware.ts` & `src/proxy.ts`)**:
+   - Executes on the Edge / Next.js request pipeline prior to any page execution.
+   - Evaluates the patron's Supabase session with `await supabase.auth.getUser()`.
+   - If `user` exists and the request path is `/signin` or `/signup`:
+     - Inspects `request.nextUrl.searchParams.get("redirect")`.
+     - Validates that the redirect target is an internal route (`starts_with('/')` without open-redirect bypasses).
+     - Issues an immediate `NextResponse.redirect()` to the validated destination or defaults to `/my-account`.
+
+2. **Server Component Enforcement (`SigninPage` & `SignupPage`)**:
+   - Located in:
+     - `src/app/(site)/(pages)/signin/page.tsx`
+     - `src/app/(site)/(pages)/signup/page.tsx`
+     - `src/app/(site)/(pages)/forgot-password/page.tsx`
+   - Before rendering HTML, each server component validates authentication via `createClient()` from `@/utils/supabase/server`.
+   - If an authenticated session is detected, the server calls Next.js `redirect(redirectTarget)`, returning a 307 redirect directly in the HTTP response. Zero client DOM is streamed.
+
+3. **Client-Side Auth Guard Fallback (`Signin` & `Signup` Components)**:
+   - Located in:
+     - `src/components/Auth/Signin/index.tsx`
+     - `src/components/Auth/Signup/index.tsx`
+   - Incorporates a `checkingAuth` state initialized to `true`.
+   - On component mount, queries `supabase.auth.getUser()` and subscribes to `supabase.auth.onAuthStateChange`.
+   - If a valid session is present (e.g. login accomplished in another tab or fast client-side navigation), invokes `router.replace(redirectUrl)`.
+   - Renders a lightweight, branded `"Verifying Patron Session..."` atelier spinner while verifying to ensure zero form flash or layout shift.
+
+---
+
+### 8. Admin Products Management, Cloudinary Integration & SEO-Friendly Product URLs
+
+#### 1. Cloudinary Media Storage Integration
+- **Credentials & Environment**:
+  - `CLOUDINARY_CLOUD_NAME=ds2qmrvdg`
+  - `CLOUDINARY_API_KEY=177525765338821`
+  - `CLOUDINARY_API_SECRET=-eyF5B1Vx2diYk-CAo6Df0xEUEQ`
+  - `CLOUDINARY_URL=cloudinary://177525765338821:-eyF5B1Vx2diYk-CAo6Df0xEUEQ@ds2qmrvdg`
+- **Native Server-Side Signature Engine (`src/utils/cloudinary.ts`)**:
+  - Signs multipart upload requests using SHA-1 hashing according to Cloudinary's cryptographic specification: `folder=the-handmade-vendor/products&timestamp=${timestamp}${apiSecret}`.
+  - Automatically generates responsive Cloudinary CDN variations:
+    - Thumbnails: `c_fill,w_300,h_300,q_auto,f_auto`
+    - High-Resolution Previews: `c_limit,w_1200,h_1200,q_auto,f_auto`
+- **Upload Endpoint (`POST /api/admin/upload`)**:
+  - Protected by curator session verification (`ADMIN_SESSION_COOKIE`).
+  - Supports image formats (JPEG, PNG, WEBP, AVIF, GIF).
+  - Returns `{ success: true, image: { secure_url, thumbnail_url, preview_url, public_id } }`.
+- **Next.js Image Configuration (`next.config.js`)**:
+  - Added `res.cloudinary.com` to `images.remotePatterns` for optimized image rendering.
+
+#### 2. SEO-Friendly Product Routes (Path-Based Slugs)
+- **Problem**: Product detail links previously showed query IDs (`/shop-details?id=3`), which hurts search engine indexing and readability.
+- **Solution**:
+  - Created `src/utils/slugify.ts` to convert titles to canonical URL slugs (e.g., `artisan-chronograph-mechanical-watch`).
+  - Created Next.js dynamic App Router page: `src/app/(site)/(pages)/shop-details/[slug]/page.tsx`:
+    - Generates dynamic OpenGraph and SEO metadata from product details (`generateMetadata`).
+    - Clean canonical URL: `http://localhost:3000/shop-details/artisan-chronograph-mechanical-watch`.
+  - Upgraded legacy route `src/app/(site)/(pages)/shop-details/page.tsx`:
+    - Automatically executes HTTP 307/308 redirects from legacy queries (`?id=3` or `?slug=...`) to the clean path `/shop-details/[slug]`.
+  - Updated storefront product cards across `ProductItem`, `SingleGridItem`, `SingleListItem`, `BestSeller`, and `QuickViewModal` to navigate directly to `/shop-details/${slug}`.
+
+#### 3. Admin Panel Products Management (`src/components/Admin/Products/`)
+- **First Sidebar Page**:
+  - Configured as the first navigation entry (`"Products Catalogue"`, badge `"1st Page"`) in the Admin sidebar and set as the default view upon accessing `/admin`.
+  - Dedicated route support: `/admin/products`.
+- **Catalogue Inspection Table**:
+  - Displays thumbnail previews, title, collection, material, valuation, stock status, and canonical slug route with a one-click *"Copy SEO Link"* and *"View Live"* boutique actions.
+  - Real-time search by title, material, category, or slug.
+  - Filter by collection and stock status.
+- **"Add New Product" Creation Flow (`AddProductModal.tsx`)**:
+  - **Identity & SEO**: Title, auto-generated editable slug with `/shop-details/` preview, collection dropdown, exclusivity badge, primary material.
+  - **Pricing & Stock**: Standard valuation, discounted patron price, in-stock toggle, bespoke commission toggle, preorder toggle.
+  - **Cloudinary Dropzone**: Drag-and-drop file upload with live progress, real-time Cloudinary CDN preview gallery, primary thumbnail badge, and image removal.
+  - **Artisanal Finishes**: Interactive color swatch creator with color picker (`hex`) and finish names.
+  - **Story & Specs**: Short description, Details & Provenance (accordion 1), dimensions, hardware, and care guidance.
+- **Persistence & Fetching Architecture (`src/utils/productManager.ts`)**:
+  - **100% Database-Driven**: Products are strictly saved to and fetched directly from Supabase PostgreSQL table `public.products`.
+  - **Zero Fixed Code or Static Mock Arrays**: Eliminated static mock file dependencies (`shopData.ts`, `customProducts.json`). The database is the sole, authoritative source of truth.
+  - **Comprehensive Supabase Schema & Seed Migration (`supabase/migrations/20261127_create_products_table.sql`)**:
+    - Defines `public.products` with columns for `id`, `slug`, `title`, `price`, `discounted_price`, `category`, `material`, `badge`, `rating`, `reviews`, `in_stock`, `is_bespoke`, `is_preorder`, `description`, `details`, `dimensions`, `hardware`, `care`, `imgs` (jsonb), and `finishes` (jsonb).
+    - RLS policies granting public read access and authenticated/admin API insert/update/delete permissions.
+    - Includes initial seed INSERT statement for all 24 boutique masterworks with automatic sequence alignment.
+  - **One-Click Database Seeding API (`POST /api/admin/products/seed`)**:
+    - Allows the curator to seed or re-seed the full 24 curated creations directly into Supabase PostgreSQL from the Admin Panel.
+  - **Admin Actions**:
+    - Add New Product: Saves directly to `public.products` via `POST /api/admin/products` and returns the generated database record.
+    - Delete Product: Deletes directly from `public.products` via `DELETE /api/admin/products?id=${id}`.
+    - Seed Catalogue: Direct button in Admin Products toolbar.
+  - **Dynamic Storefront Hydration**:
+    - `/shop`: Hydrates dynamically from `/api/products` (Supabase database), with dynamic categories, materials, and price filters computed from actual database records.
+    - `/` (Best Sellers & New Arrivals): Dynamically queries database products without hardcoded slices.
+    - `/shop-details/[slug]`: Server component queries Supabase by slug directly via `findProductBySlug()`.
+    - Related Items (`RecentlyViewd`): Fetches complementary items dynamically from `/api/products`.
+
+---
+
 *Documentation maintained for The Handmade Vendor repository.*
 
 

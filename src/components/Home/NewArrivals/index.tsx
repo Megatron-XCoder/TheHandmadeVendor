@@ -1,17 +1,35 @@
 "use client";
-import React, { useMemo } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import ProductItem from "@/components/Common/ProductItem";
-import shopData from "@/components/Shop/shopData";
 import { Product } from "@/types/product";
 
-// Function to retrieve new arrival products up to the specified limit
-const getNewArrivals = (limit: number = 8): Product[] => {
-  return shopData.slice(0, limit);
-};
+interface NewArrivalProps {
+  initialProducts?: Product[];
+}
 
-const NewArrival = () => {
-  const newArrivals = useMemo(() => getNewArrivals(8), []);
+const NewArrival = ({ initialProducts = [] }: NewArrivalProps) => {
+  const [newArrivals, setNewArrivals] = useState<Product[]>(initialProducts);
+  const [isLoading, setIsLoading] = useState<boolean>(initialProducts.length === 0);
+
+  useEffect(() => {
+    if (initialProducts.length === 0) {
+      setIsLoading(true);
+      fetch("/api/products")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.products && Array.isArray(data.products)) {
+            // Sort by ID descending (newest additions from database first)
+            const sorted = [...data.products].sort(
+              (a, b) => Number(b.id) - Number(a.id)
+            );
+            setNewArrivals(sorted.slice(0, 8));
+          }
+        })
+        .catch((err) => console.error("Database fetch error for New Arrivals:", err))
+        .finally(() => setIsLoading(false));
+    }
+  }, [initialProducts]);
 
   return (
     <section className="overflow-hidden pt-16 lg:pt-20 pb-16" style={{ background: "#FFFAF5" }}>
@@ -55,12 +73,31 @@ const NewArrival = () => {
           </Link>
         </div>
 
-        {/* New Arrivals Grid (8 cards) */}
-        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
-          {newArrivals.map((item, key) => (
-            <ProductItem item={item} key={item.id || key} badge="New Arrival" />
-          ))}
-        </div>
+        {/* New Arrivals Grid */}
+        {isLoading ? (
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-2xl border border-[#E3C9A8]/50 p-4 space-y-3 animate-pulse"
+              >
+                <div className="w-full aspect-square bg-[#FEF5EC] rounded-xl" />
+                <div className="h-4 bg-[#E3C9A8]/40 rounded w-3/4" />
+                <div className="h-3 bg-[#E3C9A8]/20 rounded w-1/2" />
+              </div>
+            ))}
+          </div>
+        ) : newArrivals.length > 0 ? (
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
+            {newArrivals.map((item, key) => (
+              <ProductItem item={item} key={item.id || key} badge={item.badge || "New Arrival"} />
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-12 text-[#7A6B5D] text-sm">
+            Curating new arrivals from the artisanal atelier database...
+          </div>
+        )}
       </div>
     </section>
   );

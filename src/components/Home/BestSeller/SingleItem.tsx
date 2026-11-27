@@ -9,6 +9,7 @@ import { addItemToCart } from "@/redux/features/cart-slice";
 import { addItemToWishlist } from "@/redux/features/wishlist-slice";
 import Image from "next/image";
 import Link from "next/link";
+import { slugify } from "@/utils/slugify";
 
 const SingleItem = ({ item }: { item: Product }) => {
   const { openModal } = useModalContext();
@@ -24,7 +25,7 @@ const SingleItem = ({ item }: { item: Product }) => {
       {/* Top Half: Content */}
       <div className="px-6 py-8 flex flex-col items-center text-center relative z-10">
         <h3 className="font-medium text-lg sm:text-xl mb-2 transition-colors duration-200" style={{ color: "#3D2B1F", fontFamily: "'Cinzel', serif" }}>
-          <Link href="/shop-details" className="hover:text-[#C4896A]">
+          <Link href={`/shop-details/${item.slug || slugify(item.title)}`} className="hover:text-[#C4896A]">
             {item.title}
           </Link>
         </h3>

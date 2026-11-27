@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useMemo, useRef, useTransition, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
-import shopData from "./shopData";
+import { Product } from "@/types/product";
 import ProductItem from "@/components/Common/ProductItem";
 import Link from "next/link";
 
@@ -41,7 +41,11 @@ const PRICE_PRESETS = [
   { label: "$350+", min: 350, max: 1000 },
 ];
 
-export default function Shop() {
+interface ShopProps {
+  initialProducts?: Product[];
+}
+
+export default function Shop({ initialProducts = [] }: ShopProps = {}) {
   const searchParams = useSearchParams();
 
   // URL Query Params Initialization
@@ -76,6 +80,28 @@ export default function Shop() {
 
   // Performance transition
   const [isPending, startTransition] = useTransition();
+
+  // Dynamic products list fetched directly from database
+  const [productsList, setProductsList] = useState<Product[]>(initialProducts);
+  const [isLoading, setIsLoading] = useState<boolean>(initialProducts.length === 0);
+
+  useEffect(() => {
+    if (initialProducts.length === 0) {
+      setIsLoading(true);
+      fetch("/api/products")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.products && Array.isArray(data.products)) {
+            setProductsList(data.products);
+          }
+        })
+        .catch((err) => console.error("Database product fetch error:", err))
+        .finally(() => setIsLoading(false));
+    } else {
+      setProductsList(initialProducts);
+      setIsLoading(false);
+    }
+  }, [initialProducts]);
 
   const topGridRef = useRef<HTMLDivElement>(null);
 
@@ -142,17 +168,17 @@ export default function Shop() {
 
   // Category counts
   const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { "All Collections": shopData.length };
-    shopData.forEach((item) => {
+    const counts: Record<string, number> = { "All Collections": productsList.length };
+    productsList.forEach((item) => {
       const cat = item.category || "Uncategorized";
       counts[cat] = (counts[cat] || 0) + 1;
     });
     return counts;
-  }, []);
+  }, [productsList]);
 
   // Filter & Sort Logic
   const filteredProducts = useMemo(() => {
-    return shopData
+    return productsList
       .filter((item) => {
         // Search Query
         if (debouncedQuery.trim()) {
@@ -203,6 +229,7 @@ export default function Shop() {
         return a.id - b.id; // "featured"
       });
   }, [
+    productsList,
     debouncedQuery,
     selectedCategory,
     selectedMaterial,
@@ -226,6 +253,7 @@ export default function Shop() {
   useEffect(() => {
     setCurrentPage(1);
   }, [
+    productsList,
     debouncedQuery,
     selectedCategory,
     selectedMaterial,
@@ -536,7 +564,24 @@ export default function Shop() {
         )}
 
         {/* ── PRODUCT DISPLAY ─── */}
-        {currentProducts.length > 0 ? (
+        {isLoading ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-2xl border border-[#E3C9A8]/50 p-4 space-y-3 animate-pulse"
+              >
+                <div className="w-full aspect-square bg-[#FEF5EC] rounded-xl" />
+                <div className="h-4 bg-[#E3C9A8]/40 rounded w-3/4" />
+                <div className="h-3 bg-[#E3C9A8]/20 rounded w-1/2" />
+                <div className="flex items-center justify-between pt-2">
+                  <div className="h-5 bg-[#C4896A]/30 rounded w-1/3" />
+                  <div className="w-8 h-8 rounded-full bg-[#E3C9A8]/30" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : currentProducts.length > 0 ? (
           <div className={`grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8 transition-opacity duration-300 ${isPending ? "opacity-60" : "opacity-100"}`}>
             {currentProducts.map((product) => (
               <ProductItem

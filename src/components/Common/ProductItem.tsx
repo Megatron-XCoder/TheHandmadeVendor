@@ -13,6 +13,7 @@ import Link from "next/link";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Pagination, Navigation } from "swiper/modules";
 import { showToast } from "@/utils/toast";
+import { slugify } from "@/utils/slugify";
 
 import "swiper/css";
 import "swiper/css/pagination";
@@ -150,7 +151,7 @@ const ProductItem = ({ item, badge }: { item: Product; badge?: string }) => {
           style={{ color: "#3D2B1F", fontFamily: "'Cinzel', serif" }}
           onClick={() => handleProductDetails()}
         >
-          <Link href={`/shop-details?id=${item.id}`} className="hover:text-[#C4896A]">
+          <Link href={`/shop-details/${item.slug || slugify(item.title)}`} className="hover:text-[#C4896A]">
             {item.title}
           </Link>
         </h3>

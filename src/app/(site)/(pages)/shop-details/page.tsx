@@ -1,5 +1,8 @@
 import React, { Suspense } from "react";
 import ShopDetails from "@/components/ShopDetails";
+import { redirect } from "next/navigation";
+import { fetchAllProducts } from "@/utils/productManager";
+import { slugify } from "@/utils/slugify";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -8,7 +11,31 @@ export const metadata: Metadata = {
     "Explore individual craftsmanship, rare materials, master artisan techniques, and collector reviews for bespoke heirlooms from The Handmade Vendor.",
 };
 
-const ShopDetailsPage = () => {
+interface ShopDetailsPageProps {
+  searchParams?:
+    | Promise<{ [key: string]: string | string[] | undefined }>
+    | { [key: string]: string | string[] | undefined };
+}
+
+export default async function ShopDetailsPage({ searchParams }: ShopDetailsPageProps) {
+  const resolvedParams = searchParams ? await Promise.resolve(searchParams) : {};
+  const id = resolvedParams?.id;
+  const slug = resolvedParams?.slug;
+
+  // SEO Redirection: If slug is passed in query, redirect to clean path /shop-details/[slug]
+  if (slug && typeof slug === "string") {
+    redirect(`/shop-details/${slug}`);
+  }
+
+  // SEO Redirection: If legacy id is passed in query (?id=3), redirect to clean slug /shop-details/slug
+  if (id) {
+    const products = await fetchAllProducts();
+    const match = products.find((p) => p.id === Number(id));
+    if (match) {
+      redirect(`/shop-details/${match.slug || slugify(match.title)}`);
+    }
+  }
+
   return (
     <main>
       <Suspense
@@ -27,6 +54,4 @@ const ShopDetailsPage = () => {
       </Suspense>
     </main>
   );
-};
-
-export default ShopDetailsPage;
+}

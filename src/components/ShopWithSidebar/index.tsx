@@ -1,6 +1,5 @@
 "use client";
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import shopData from "../Shop/shopData";
 import ProductItem from "@/components/Common/ProductItem";
 import { Product } from "@/types/product";
 import Link from "next/link";
@@ -39,7 +38,11 @@ const PRICE_PRESETS = [
   { label: "$350+", min: 350, max: 1000 },
 ];
 
-export default function ShopWithSidebar() {
+interface ShopWithSidebarProps {
+  initialProducts?: Product[];
+}
+
+export default function ShopWithSidebar({ initialProducts = [] }: ShopWithSidebarProps = {}) {
   // Filter States
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All Collections");
@@ -82,19 +85,41 @@ export default function ShopWithSidebar() {
     return () => observer.disconnect();
   }, []);
 
+  // Products fetched directly from database
+  const [productsList, setProductsList] = useState<Product[]>(initialProducts);
+  const [isLoading, setIsLoading] = useState<boolean>(initialProducts.length === 0);
+
+  useEffect(() => {
+    if (initialProducts.length === 0) {
+      setIsLoading(true);
+      fetch("/api/products")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.products && Array.isArray(data.products)) {
+            setProductsList(data.products);
+          }
+        })
+        .catch((err) => console.error("Database fetch error for ShopWithSidebar:", err))
+        .finally(() => setIsLoading(false));
+    } else {
+      setProductsList(initialProducts);
+      setIsLoading(false);
+    }
+  }, [initialProducts]);
+
   // Category counts
   const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { "All Collections": shopData.length };
-    shopData.forEach((item) => {
+    const counts: Record<string, number> = { "All Collections": productsList.length };
+    productsList.forEach((item) => {
       const cat = item.category || "Uncategorized";
       counts[cat] = (counts[cat] || 0) + 1;
     });
     return counts;
-  }, []);
+  }, [productsList]);
 
   // Filter & Sort Logic
   const filteredProducts = useMemo(() => {
-    return shopData
+    return productsList
       .filter((item) => {
         // Search Query
         if (searchQuery.trim()) {
@@ -144,6 +169,7 @@ export default function ShopWithSidebar() {
         return a.id - b.id; // "featured"
       });
   }, [
+    productsList,
     searchQuery,
     selectedCategory,
     selectedMaterial,
@@ -167,6 +193,7 @@ export default function ShopWithSidebar() {
   useEffect(() => {
     setCurrentPage(1);
   }, [
+    productsList,
     searchQuery,
     selectedCategory,
     selectedMaterial,
@@ -377,7 +404,20 @@ export default function ShopWithSidebar() {
         )}
 
         {/* ── PRODUCT GRID (4 columns on Desktop, 2 columns on Mobile) ─── */}
-        {currentProducts.length > 0 ? (
+        {isLoading ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-2xl border border-[#E3C9A8]/50 p-4 space-y-3 animate-pulse"
+              >
+                <div className="w-full aspect-square bg-[#FEF5EC] rounded-xl" />
+                <div className="h-4 bg-[#E3C9A8]/40 rounded w-3/4" />
+                <div className="h-3 bg-[#E3C9A8]/20 rounded w-1/2" />
+              </div>
+            ))}
+          </div>
+        ) : currentProducts.length > 0 ? (
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
             {currentProducts.map((product) => (
               <ProductItem

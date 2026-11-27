@@ -1,17 +1,35 @@
 "use client";
-import React, { useMemo } from "react";
+import React, { useState, useEffect } from "react";
 import ProductItem from "@/components/Common/ProductItem";
 import Link from "next/link";
-import shopData from "@/components/Shop/shopData";
 import { Product } from "@/types/product";
 
-// Function to retrieve best seller products up to the specified limit
-const getBestSellers = (limit: number = 8): Product[] => {
-  return shopData.slice(1, 1 + limit);
-};
+interface BestSellerProps {
+  initialProducts?: Product[];
+}
 
-const BestSeller = () => {
-  const bestSellers = useMemo(() => getBestSellers(8), []);
+const BestSeller = ({ initialProducts = [] }: BestSellerProps) => {
+  const [bestSellers, setBestSellers] = useState<Product[]>(initialProducts);
+  const [isLoading, setIsLoading] = useState<boolean>(initialProducts.length === 0);
+
+  useEffect(() => {
+    if (initialProducts.length === 0) {
+      setIsLoading(true);
+      fetch("/api/products")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.products && Array.isArray(data.products)) {
+            // Sort by rating or reviews descending, or take first 8 from database
+            const sorted = [...data.products].sort(
+              (a, b) => (Number(b.rating) || 5) - (Number(a.rating) || 5)
+            );
+            setBestSellers(sorted.slice(0, 8));
+          }
+        })
+        .catch((err) => console.error("Database fetch error for Best Sellers:", err))
+        .finally(() => setIsLoading(false));
+    }
+  }, [initialProducts]);
 
   return (
     <section className="overflow-hidden py-16 lg:py-20" style={{ background: "#FFFAF5" }}>
@@ -55,12 +73,31 @@ const BestSeller = () => {
           </Link>
         </div>
 
-        {/* Best Sellers Grid (8 cards) */}
-        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
-          {bestSellers.map((item, key) => (
-            <ProductItem item={item} key={item.id || key} badge="Best Seller" />
-          ))}
-        </div>
+        {/* Best Sellers Grid */}
+        {isLoading ? (
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-2xl border border-[#E3C9A8]/50 p-4 space-y-3 animate-pulse"
+              >
+                <div className="w-full aspect-square bg-[#FEF5EC] rounded-xl" />
+                <div className="h-4 bg-[#E3C9A8]/40 rounded w-3/4" />
+                <div className="h-3 bg-[#E3C9A8]/20 rounded w-1/2" />
+              </div>
+            ))}
+          </div>
+        ) : bestSellers.length > 0 ? (
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
+            {bestSellers.map((item, key) => (
+              <ProductItem item={item} key={item.id || key} badge={item.badge || "Best Seller"} />
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-12 text-[#7A6B5D] text-sm">
+            Curating best sellers from the artisanal atelier database...
+          </div>
+        )}
       </div>
     </section>
   );

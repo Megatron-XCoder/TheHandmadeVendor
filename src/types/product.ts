@@ -1,9 +1,10 @@
 export type Product = {
+  id: number;
+  slug?: string;
   title: string;
   reviews: number;
   price: number;
   discountedPrice: number;
-  id: number;
   imgs?: {
     thumbnails: string[];
     previews: string[];
@@ -16,4 +17,9 @@ export type Product = {
   isBespoke?: boolean;
   isPreorder?: boolean;
   description?: string;
+  details?: string;
+  dimensions?: string;
+  hardware?: string;
+  care?: string;
+  finishes?: Array<{ name: string; hex: string }>;
 };

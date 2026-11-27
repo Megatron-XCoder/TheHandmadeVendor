@@ -1,18 +1,31 @@
 "use client";
-import React, { useMemo } from "react";
-import shopData from "@/components/Shop/shopData";
+import React, { useState, useEffect } from "react";
 import ProductItem from "@/components/Common/ProductItem";
 import Link from "next/link";
+import { Product } from "@/types/product";
 
 interface RecentlyViewdItemsProps {
   currentProductId?: number;
 }
 
 const RecentlyViewdItems: React.FC<RecentlyViewdItemsProps> = ({ currentProductId }) => {
-  // Select top 4 complementary items, excluding the active product
-  const recommendedItems = useMemo(() => {
-    const filtered = shopData.filter((item) => item.id !== currentProductId);
-    return filtered.slice(0, 4);
+  const [recommendedItems, setRecommendedItems] = useState<Product[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    setIsLoading(true);
+    fetch("/api/products")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.products && Array.isArray(data.products)) {
+          const filtered = data.products.filter(
+            (item: Product) => Number(item.id) !== Number(currentProductId)
+          );
+          setRecommendedItems(filtered.slice(0, 4));
+        }
+      })
+      .catch((err) => console.error("Database fetch error for related creations:", err))
+      .finally(() => setIsLoading(false));
   }, [currentProductId]);
 
   return (
@@ -52,14 +65,27 @@ const RecentlyViewdItems: React.FC<RecentlyViewdItemsProps> = ({ currentProductI
           </Link>
         </div>
 
-        {/* 4 Cards on Desktop, 2 Cards on Mobile */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-6">
-          {recommendedItems.map((item, key) => (
-            <div key={item.id || key} className="h-full">
-              <ProductItem item={item} />
-            </div>
-          ))}
-        </div>
+        {/* Product Grid */}
+        {isLoading ? (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-2xl border border-[#E3C9A8]/50 p-4 space-y-3 animate-pulse"
+              >
+                <div className="w-full aspect-square bg-[#FEF5EC] rounded-xl" />
+                <div className="h-4 bg-[#E3C9A8]/40 rounded w-3/4" />
+                <div className="h-3 bg-[#E3C9A8]/20 rounded w-1/2" />
+              </div>
+            ))}
+          </div>
+        ) : recommendedItems.length > 0 ? (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
+            {recommendedItems.map((item, key) => (
+              <ProductItem item={item} key={item.id || key} badge={item.badge} />
+            ))}
+          </div>
+        ) : null}
       </div>
     </section>
   );

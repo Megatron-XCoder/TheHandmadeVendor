@@ -2,10 +2,10 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useDispatch } from "react-redux";
 import { AppDispatch, useAppSelector } from "@/redux/store";
-import { selectTotalPrice, removeAllItemsFromCart } from "@/redux/features/cart-slice";
+import { removeAllItemsFromCart, CartItem } from "@/redux/features/cart-slice";
 import { removeStoredItem } from "@/utils/indexedDB";
 import { showToast } from "@/utils/toast";
 import { createClient } from "@/utils/supabase/client";
@@ -25,11 +25,55 @@ type PaymentMethodType = "card" | "wire" | "cash";
 
 const Checkout: React.FC = () => {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const dispatch = useDispatch<AppDispatch>();
 
-  // Redux Cart state
+  const isBuyNow = searchParams.get("buyNow") === "1";
+
+  // Redux Cart state (full persistent bag)
   const cartItems = useAppSelector((state) => state.cartReducer.items);
-  const subtotal = useAppSelector(selectTotalPrice);
+
+  // Buy Now item state (hydrated from sessionStorage for isolated single-item checkout)
+  const [buyNowItem, setBuyNowItem] = useState<CartItem | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const stored = sessionStorage.getItem("thv_buy_now_item");
+        return stored ? JSON.parse(stored) : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    if (isBuyNow && typeof window !== "undefined") {
+      try {
+        const stored = sessionStorage.getItem("thv_buy_now_item");
+        if (stored) {
+          setBuyNowItem(JSON.parse(stored));
+        }
+      } catch (e) {
+        console.error("Failed to parse direct checkout item:", e);
+      }
+    }
+  }, [isBuyNow]);
+
+  // Active items for this checkout session
+  const checkoutItems: CartItem[] = useMemo(() => {
+    if (isBuyNow) {
+      return buyNowItem ? [buyNowItem] : [];
+    }
+    return cartItems;
+  }, [isBuyNow, buyNowItem, cartItems]);
+
+  // Subtotal for active checkout items
+  const subtotal = useMemo(() => {
+    return checkoutItems.reduce((total, item) => {
+      const price = item.discountedPrice ?? item.price ?? 0;
+      return total + price * item.quantity;
+    }, 0);
+  }, [checkoutItems]);
 
   // Authentication & Patron State
   const [authLoading, setAuthLoading] = useState(true);
@@ -329,8 +373,8 @@ const Checkout: React.FC = () => {
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (cartItems.length === 0) {
-      showToast.error("Your shopping bag is empty.");
+    if (checkoutItems.length === 0) {
+      showToast.error(isBuyNow ? "Direct purchase item not found." : "Your shopping bag is empty.");
       return;
     }
 
@@ -402,7 +446,7 @@ const Checkout: React.FC = () => {
           customerName: `${finalAddress.firstName} ${finalAddress.lastName}`.trim(),
           customerEmail: finalAddress.email || currentUser.email,
           customerPhone: finalAddress.phone || "",
-          items: cartItems.map((item) => ({
+          items: checkoutItems.map((item) => ({
             id: item.id,
             title: item.title,
             price: item.discountedPrice || item.price,
@@ -424,8 +468,14 @@ const Checkout: React.FC = () => {
         throw new Error(data.error || "Failed to confirm order.");
       }
 
-      dispatch(removeAllItemsFromCart());
-      await removeStoredItem("cart");
+      if (isBuyNow) {
+        if (typeof window !== "undefined") {
+          sessionStorage.removeItem("thv_buy_now_item");
+        }
+      } else {
+        dispatch(removeAllItemsFromCart());
+        await removeStoredItem("cart");
+      }
 
       showToast.success(`Bespoke Order #${data.order.order_number} confirmed!`);
       router.push("/my-account");
@@ -485,7 +535,7 @@ const Checkout: React.FC = () => {
                     {showMobileSummary ? "Hide Order Summary" : "Show Order Summary"}
                   </span>
                   <span className="text-[#A09082]">
-                    ({cartItems.reduce((acc, i) => acc + i.quantity, 0)} items)
+                    ({checkoutItems.reduce((acc, i) => acc + i.quantity, 0)} {checkoutItems.reduce((acc, i) => acc + i.quantity, 0) === 1 ? "item" : "items"})
                   </span>
                   <svg
                     width="12"
@@ -511,34 +561,57 @@ const Checkout: React.FC = () => {
 
               {showMobileSummary && (
                 <div className="p-4 border-t border-[#E3C9A8]/30 space-y-3 bg-[#FFFFFF] animate-in fade-in duration-200">
-                  <div className="space-y-2 max-h-[220px] overflow-y-auto">
-                    {cartItems.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between gap-3 text-xs">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-[#EDD9B8] bg-[#FEF5EC] flex-shrink-0">
-                            <Image
-                              src={
-                                (item.imgs?.thumbnails && item.imgs.thumbnails[0]) ||
-                                (item.imgs?.previews && item.imgs.previews[0]) ||
-                                (item.id && Number(item.id) >= 1 && Number(item.id) <= 8
-                                  ? `/images/products/product-${item.id}-sm-1.png`
-                                  : "/images/products/product-1-sm-1.png")
-                              }
-                              alt={item.title}
-                              fill
-                              className="object-contain p-0.5"
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-medium text-[#3D2B1F] truncate">{item.title}</p>
-                            <span className="text-[10px] text-[#A09082]">Qty {item.quantity}</span>
-                          </div>
-                        </div>
-                        <span className="font-semibold text-[#3D2B1F] flex-shrink-0">
-                          ${((item.discountedPrice || item.price) * item.quantity).toFixed(2)}
-                        </span>
+                  {isBuyNow && (
+                    <div className="p-2 rounded-lg bg-[#FEF5EC] border border-[#E3C9A8]/60 text-[11px] text-[#7A6B5D] flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-medium text-[#2A1E17]">
+                        <span className="text-[#C4896A]">✦</span>
+                        <span>Single Item Direct Purchase</span>
                       </div>
-                    ))}
+                      {cartItems.length > 0 && (
+                        <Link
+                          href="/checkout"
+                          className="text-[#C4896A] font-semibold underline hover:text-[#9B4522]"
+                        >
+                          Full cart ({cartItems.length})
+                        </Link>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-2 max-h-[220px] overflow-y-auto">
+                    {checkoutItems.length > 0 ? (
+                      checkoutItems.map((item) => (
+                        <div key={item.id} className="flex items-center justify-between gap-3 text-xs">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-[#EDD9B8] bg-[#FEF5EC] flex-shrink-0">
+                              <Image
+                                src={
+                                  (item.imgs?.thumbnails && item.imgs.thumbnails[0]) ||
+                                  (item.imgs?.previews && item.imgs.previews[0]) ||
+                                  (item.id && Number(item.id) >= 1 && Number(item.id) <= 8
+                                    ? `/images/products/product-${item.id}-sm-1.png`
+                                    : "/images/products/product-1-sm-1.png")
+                                }
+                                alt={item.title}
+                                fill
+                                className="object-contain p-0.5"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-medium text-[#3D2B1F] truncate">{item.title}</p>
+                              <span className="text-[10px] text-[#A09082]">Qty {item.quantity}</span>
+                            </div>
+                          </div>
+                          <span className="font-semibold text-[#3D2B1F] flex-shrink-0">
+                            ${((item.discountedPrice || item.price) * item.quantity).toFixed(2)}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="py-4 text-center text-xs text-[#7A6B5D]">
+                        {isBuyNow ? "Direct purchase item not found." : "Your shopping bag is empty."}
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-2 border-t border-[#E3C9A8]/30 space-y-1.5 text-xs text-[#7A6B5D]">
@@ -1477,14 +1550,31 @@ const Checkout: React.FC = () => {
                       </h3>
                     </div>
                     <span className="text-xs font-semibold text-[#C4896A] bg-[#FEF5EC] px-2.5 py-0.5 rounded-full border border-[#E3C9A8]/60">
-                      {cartItems.reduce((acc, i) => acc + i.quantity, 0)} {cartItems.reduce((acc, i) => acc + i.quantity, 0) === 1 ? "item" : "items"}
+                      {checkoutItems.reduce((acc, i) => acc + i.quantity, 0)} {checkoutItems.reduce((acc, i) => acc + i.quantity, 0) === 1 ? "item" : "items"}
                     </span>
                   </div>
 
+                  {isBuyNow && (
+                    <div className="mb-3 p-2.5 rounded-lg bg-[#FEF5EC] border border-[#E3C9A8]/70 text-xs text-[#7A6B5D] flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-medium text-[#2A1E17]">
+                        <span className="text-[#C4896A]">✦</span>
+                        <span>Single Item Direct Purchase</span>
+                      </div>
+                      {cartItems.length > 0 && (
+                        <Link
+                          href="/checkout"
+                          className="text-[#C4896A] hover:text-[#9B4522] underline font-medium"
+                        >
+                          Full cart ({cartItems.length}) →
+                        </Link>
+                      )}
+                    </div>
+                  )}
+
                   {/* Items List */}
                   <div className="max-h-[240px] overflow-y-auto space-y-2 pr-0.5">
-                    {cartItems.length > 0 ? (
-                      cartItems.map((item) => (
+                    {checkoutItems.length > 0 ? (
+                      checkoutItems.map((item) => (
                         <div
                           key={item.id}
                           className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[#FFFAF5]/70 border border-[#E3C9A8]/40 text-xs sm:text-sm"
@@ -1520,11 +1610,19 @@ const Checkout: React.FC = () => {
                       ))
                     ) : (
                       <div className="py-5 text-center text-xs text-[#7A6B5D] bg-[#FFFAF5] rounded-xl border border-dashed border-[#E3C9A8]">
-                        Your shopping bag is empty.
-                        <div className="mt-1">
+                        {isBuyNow ? "Direct purchase item not found." : "Your shopping bag is empty."}
+                        <div className="mt-1 flex items-center justify-center gap-2">
                           <Link href="/shop" className="text-[#C4896A] font-medium underline">
                             Explore creations →
                           </Link>
+                          {isBuyNow && cartItems.length > 0 && (
+                            <>
+                              <span>·</span>
+                              <Link href="/checkout" className="text-[#C4896A] font-medium underline">
+                                Checkout full cart ({cartItems.length}) →
+                              </Link>
+                            </>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1569,7 +1667,7 @@ const Checkout: React.FC = () => {
                   {/* Primary Submit CTA */}
                   <button
                     type="submit"
-                    disabled={isSubmitting || cartItems.length === 0}
+                    disabled={isSubmitting || checkoutItems.length === 0}
                     className="w-full py-3 sm:py-3.5 px-5 rounded-xl text-xs sm:text-sm font-semibold tracking-wider uppercase text-white transition-all duration-300 shadow-sm hover:shadow-md disabled:opacity-50 mt-1 cursor-pointer"
                     style={{ background: "#3D2B1F", fontFamily: "'Cinzel', serif" }}
                     onMouseEnter={(e) => {

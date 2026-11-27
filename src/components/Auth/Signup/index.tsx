@@ -2,12 +2,16 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 import { showToast } from "@/utils/toast";
 
 const Signup = () => {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectUrl = searchParams.get("redirect") || "/my-account";
+
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -17,6 +21,34 @@ const Signup = () => {
     rePassword: "",
     agreeTerms: false,
   });
+
+  // Protective Guard: If already authenticated, redirect to destination immediately
+  useEffect(() => {
+    let isMounted = true;
+    const supabase = createClient();
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!isMounted) return;
+      if (user) {
+        router.replace(redirectUrl);
+      } else {
+        setCheckingAuth(false);
+      }
+    });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (session?.user && isMounted) {
+          router.replace(redirectUrl);
+        }
+      }
+    );
+
+    return () => {
+      isMounted = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, [router, redirectUrl]);
 
   const [step, setStep] = useState<"FORM" | "VERIFY">("FORM");
   const [verificationCode, setVerificationCode] = useState("");
@@ -188,6 +220,22 @@ const Signup = () => {
     const secs = seconds % 60;
     return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FFFAF5]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-[#C4896A] border-t-transparent rounded-full animate-spin" />
+          <p
+            className="text-xs uppercase tracking-widest text-[#7A6B5D] font-medium"
+            style={{ fontFamily: "'Cinzel', serif" }}
+          >
+            Verifying Patron Session...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>

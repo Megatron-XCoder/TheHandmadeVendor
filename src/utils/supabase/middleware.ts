@@ -44,5 +44,22 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  // Protect /signin & /signup routes: Redirect to /my-account (or intended redirect) if user is already authenticated
+  if (
+    user &&
+    (request.nextUrl.pathname === "/signin" ||
+      request.nextUrl.pathname.startsWith("/signin/") ||
+      request.nextUrl.pathname === "/signup" ||
+      request.nextUrl.pathname.startsWith("/signup/"))
+  ) {
+    const rawRedirect = request.nextUrl.searchParams.get("redirect");
+    const redirectPath =
+      rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
+        ? rawRedirect
+        : "/my-account";
+    const url = new URL(redirectPath, request.url);
+    return NextResponse.redirect(url);
+  }
+
   return supabaseResponse;
 }

@@ -11,6 +11,7 @@ import { usePreviewSlider } from "@/app/context/PreviewSliderContext";
 import { updateproductDetails } from "@/redux/features/product-details";
 import Link from "next/link";
 import { showToast } from "@/utils/toast";
+import { slugify } from "@/utils/slugify";
 
 const descriptionText =
   "Experience the epitome of luxury with this meticulously crafted piece. Designed to combine timeless elegance with modern functionality.";
@@ -150,7 +151,7 @@ const QuickViewModal = () => {
 
           {/* ── RIGHT COLUMN: Details ── */}
           <div className="md:w-[55%] p-5 md:p-8 md:pl-4 flex flex-col justify-center">
-            <Link href="/shop-details" onClick={closeModal} className="block mb-1">
+            <Link href={`/shop-details/${product.slug || slugify(product.title)}`} onClick={closeModal} className="block mb-1">
               <h2
                 className="text-xl md:text-2xl font-semibold text-gray-800 hover:text-[#C4896A] transition-colors leading-tight"
                 style={{ fontFamily: "'Cinzel', serif" }}

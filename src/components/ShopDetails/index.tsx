@@ -9,8 +9,8 @@ import { addItemToCart } from "@/redux/features/cart-slice";
 import { addItemToWishlist, removeItemFromWishlist } from "@/redux/features/wishlist-slice";
 import { usePreviewSlider } from "@/app/context/PreviewSliderContext";
 import { showToast } from "@/utils/toast";
-import shopData from "@/components/Shop/shopData";
 import { Product } from "@/types/product";
+import { slugify } from "@/utils/slugify";
 import RecentlyViewdItems from "./RecentlyViewd";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Autoplay } from "swiper/modules";
@@ -172,7 +172,12 @@ const FINISH_OPTIONS = [
 // ─────────────────────────────────────────────────────────────────────────────
 // Component
 // ─────────────────────────────────────────────────────────────────────────────
-export default function ShopDetails() {
+interface ShopDetailsProps {
+  initialProduct?: Product;
+  slug?: string;
+}
+
+export default function ShopDetails({ initialProduct, slug }: ShopDetailsProps = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const dispatch = useDispatch<AppDispatch>();
@@ -180,33 +185,78 @@ export default function ShopDetails() {
 
   // Resolve product
   const paramId = Number(searchParams.get("id"));
+  const paramSlug = slug || searchParams.get("slug");
   const productFromRedux = useAppSelector((state) => state.productDetailsReducer.value);
 
+  const [fetchedProduct, setFetchedProduct] = useState<Product | null>(initialProduct || null);
+  const [isLoading, setIsLoading] = useState<boolean>(!initialProduct);
+
+  useEffect(() => {
+    if (!initialProduct && (paramSlug || paramId)) {
+      setIsLoading(true);
+      fetch("/api/products")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.products && Array.isArray(data.products)) {
+            const match = data.products.find(
+              (p: Product) =>
+                (paramSlug &&
+                  ((p.slug && p.slug.toLowerCase() === paramSlug.toLowerCase()) ||
+                    slugify(p.title) === slugify(paramSlug))) ||
+                (paramId && Number(p.id) === paramId)
+            );
+            if (match) setFetchedProduct(match);
+          }
+        })
+        .catch((err) => console.error("Database product fetch error:", err))
+        .finally(() => setIsLoading(false));
+    }
+  }, [initialProduct, paramSlug, paramId]);
+
   const product: Product = useMemo(() => {
-    if (paramId) {
-      const match = shopData.find((item) => item.id === paramId);
-      if (match) return match;
-    }
+    if (initialProduct && initialProduct.id) return initialProduct;
+    if (fetchedProduct && fetchedProduct.id) return fetchedProduct;
     if (productFromRedux && productFromRedux.id) return productFromRedux;
-    if (typeof window !== "undefined") {
-      try {
-        const stored = localStorage.getItem("productDetails");
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed && parsed.id) return parsed;
-        }
-      } catch (e) {
-        // Fallback
+    return (
+      fetchedProduct || {
+        id: paramId || 0,
+        slug: paramSlug || "",
+        title: "Artisanal Masterwork",
+        price: 0,
+        discountedPrice: 0,
+        category: "Bespoke",
+        material: "Natural Composite",
+        badge: "Curated",
+        rating: 5,
+        reviews: 0,
+        inStock: true,
+        description: "",
+        imgs: { thumbnails: [], previews: [] },
       }
-    }
-    return shopData[0];
-  }, [paramId, productFromRedux]);
+    );
+  }, [initialProduct, fetchedProduct, productFromRedux, paramId, paramSlug]);
 
   // Gallery
   const [activeImageIndex, setActiveImageIndex] = useState(0);
 
-  // Config
-  const [selectedFinish, setSelectedFinish] = useState(FINISH_OPTIONS[0].name);
+  // Config: Finishes
+  const finishesToDisplay = useMemo(() => {
+    if (product.finishes && product.finishes.length > 0) {
+      return product.finishes;
+    }
+    return FINISH_OPTIONS;
+  }, [product.finishes]);
+
+  const [selectedFinish, setSelectedFinish] = useState(
+    product.finishes?.[0]?.name || FINISH_OPTIONS[0].name
+  );
+
+  useEffect(() => {
+    if (product.finishes && product.finishes.length > 0) {
+      setSelectedFinish(product.finishes[0].name);
+    }
+  }, [product]);
+
   const [quantity, setQuantity] = useState(1);
 
   // Accordions (first accordion open by default)
@@ -259,8 +309,25 @@ export default function ShopDetails() {
   };
 
   const handleAcquireNow = () => {
-    dispatch(addItemToCart({ ...product, quantity }));
-    router.push("/checkout");
+    // Isolate direct checkout item from persistent bag so existing cart is untouched
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.setItem(
+          "thv_buy_now_item",
+          JSON.stringify({
+            id: product.id,
+            title: product.title,
+            price: product.price,
+            discountedPrice: product.discountedPrice,
+            quantity,
+            imgs: product.imgs,
+          })
+        );
+      } catch (e) {
+        console.error("Failed to store direct checkout item:", e);
+      }
+    }
+    router.push("/checkout?buyNow=1");
   };
 
   const handleToggleWishlist = () => {
@@ -323,6 +390,19 @@ export default function ShopDetails() {
     product.price > product.discountedPrice
       ? Math.round(((product.price - product.discountedPrice) / product.price) * 100)
       : 0;
+
+  if (isLoading || !product.id) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FFFAF5]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-2 border-[#C4896A] border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs uppercase tracking-widest text-[#7A6B5D] font-medium">
+            Fetching Atelier Creation from Database...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen relative bg-[#FFFAF5] text-[#3D2B1F] antialiased">
@@ -510,7 +590,7 @@ export default function ShopDetails() {
                   <span className="text-[11px] text-[#5D4E42] font-medium">{selectedFinish}</span>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  {FINISH_OPTIONS.map((finish) => (
+                  {finishesToDisplay.map((finish) => (
                     <button
                       key={finish.name}
                       onClick={() => setSelectedFinish(finish.name)}
@@ -579,12 +659,18 @@ export default function ShopDetails() {
                     title: "Details & Provenance",
                     content: (
                       <div className="space-y-2 text-[12px] text-[#6E5D4F] font-light leading-[1.7]">
-                        <p>
-                          Handcrafted by master artisans utilizing centuries-old saddle-stitching techniques. Tanned naturally in Tuscan river vats with vegetable extracts of chestnut and mimosa bark.
-                        </p>
-                        <p className="text-[#9B8D80]">
-                          Each creation features hand-burnished edges sealed with organic beeswax and stamped with a unique atelier edition serial.
-                        </p>
+                        {product.details ? (
+                          <p>{product.details}</p>
+                        ) : (
+                          <>
+                            <p>
+                              Handcrafted by master artisans utilizing centuries-old saddle-stitching techniques. Tanned naturally in Tuscan river vats with vegetable extracts of chestnut and mimosa bark.
+                            </p>
+                            <p className="text-[#9B8D80]">
+                              Each creation features hand-burnished edges sealed with organic beeswax and stamped with a unique atelier edition serial.
+                            </p>
+                          </>
+                        )}
                       </div>
                     ),
                   },
@@ -594,10 +680,10 @@ export default function ShopDetails() {
                     content: (
                       <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-[12px]">
                         {[
-                          { label: "Material", value: "Full-Grain Vegetable Leather" },
-                          { label: "Hardware", value: "Solid Cast Antiqued Brass" },
-                          { label: "Dimensions", value: "32 × 24 × 9 cm" },
-                          { label: "Care", value: "Condition biannually" },
+                          { label: "Material", value: product.material || "Full-Grain Vegetable Leather" },
+                          { label: "Hardware", value: product.hardware || "Solid Cast Antiqued Brass" },
+                          { label: "Dimensions", value: product.dimensions || "32 × 24 × 9 cm" },
+                          { label: "Care", value: product.care || "Condition biannually" },
                         ].map((spec) => (
                           <div key={spec.label}>
                             <span className="block text-[10px] uppercase tracking-[0.1em] text-[#9B8D80] font-medium mb-0.5">

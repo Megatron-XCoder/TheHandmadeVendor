@@ -8,6 +8,7 @@ import { addItemToWishlist, removeItemFromWishlist } from "@/redux/features/wish
 import { useDispatch, useSelector } from "react-redux";
 import { AppDispatch, RootState } from "@/redux/store";
 import { showToast } from "@/utils/toast";
+import { slugify } from "@/utils/slugify";
 import Link from "next/link";
 import Image from "next/image";
 
@@ -105,7 +106,7 @@ const SingleListItem = ({ item }: { item: Product }) => {
               color: "#3D2B1F",
             }}
           >
-            <Link href={`/shop-details?id=${item.id}`}>{item.title}</Link>
+            <Link href={`/shop-details/${item.slug || slugify(item.title)}`}>{item.title}</Link>
           </h3>
 
           {/* Description */}

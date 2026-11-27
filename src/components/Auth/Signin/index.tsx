@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -11,12 +11,41 @@ const Signin = () => {
   const searchParams = useSearchParams();
   const redirectUrl = searchParams.get("redirect") || "/my-account";
 
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+
+  // Protective Guard: If already authenticated, redirect to destination immediately
+  useEffect(() => {
+    let isMounted = true;
+    const supabase = createClient();
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!isMounted) return;
+      if (user) {
+        router.replace(redirectUrl);
+      } else {
+        setCheckingAuth(false);
+      }
+    });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (session?.user && isMounted) {
+          router.replace(redirectUrl);
+        }
+      }
+    );
+
+    return () => {
+      isMounted = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, [router, redirectUrl]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,6 +100,22 @@ const Signin = () => {
       setIsGoogleLoading(false);
     }
   };
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FFFAF5]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-[#C4896A] border-t-transparent rounded-full animate-spin" />
+          <p
+            className="text-xs uppercase tracking-widest text-[#7A6B5D] font-medium"
+            style={{ fontFamily: "'Cinzel', serif" }}
+          >
+            Verifying Patron Session...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>

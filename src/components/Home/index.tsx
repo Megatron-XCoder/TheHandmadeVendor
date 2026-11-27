@@ -7,15 +7,20 @@ import BestSeller from "./BestSeller";
 import CounDown from "./Countdown";
 import Testimonials from "./Testimonials";
 import Newsletter from "../Common/Newsletter";
+import { Product } from "@/types/product";
 
-const Home = () => {
+interface HomeProps {
+  initialProducts?: Product[];
+}
+
+const Home = ({ initialProducts = [] }: HomeProps) => {
   return (
     <main>
       <Hero />
       <Categories />
-      <NewArrival />
+      <NewArrival initialProducts={initialProducts} />
       <PromoBanner />
-      <BestSeller />
+      <BestSeller initialProducts={initialProducts} />
       <CounDown />
       <Testimonials />
       <Newsletter />
